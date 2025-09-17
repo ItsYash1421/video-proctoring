@@ -1,0 +1,21 @@
+{
+  "name": "video-proctoring-system",
+  "version": "1.0.0",
+  "description": "Video proctoring system with focus and object detection",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
+    "env:local": "node switch-env.js local",
+    "env:remote": "node switch-env.js remote",
+    "env:switch": "node switch-env.js",
+    "test:webrtc": "node test-bulletproof-webrtc.js"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

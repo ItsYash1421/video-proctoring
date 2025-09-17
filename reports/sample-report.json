@@ -1,0 +1,98 @@
+{
+  "sessionInfo": {
+    "sessionId": "550e8400-e29b-41d4-a716-446655440000",
+    "candidateName": "John Doe",
+    "candidateEmail": "john.doe@example.com",
+    "interviewerName": "Jane Smith",
+    "startTime": "2024-01-15T10:00:00.000Z",
+    "endTime": "2024-01-15T11:00:00.000Z",
+    "duration": 60
+  },
+  "summary": {
+    "totalEvents": 8,
+    "integrityScore": 75,
+    "focusLostCount": 3,
+    "faceAbsentCount": 1,
+    "suspiciousItemsCount": 2,
+    "multiplefacesCount": 1
+  },
+  "eventBreakdown": {
+    "focus_lost": 3,
+    "face_absent": 1,
+    "multiple_faces": 1,
+    "phone_detected": 1,
+    "book_detected": 1
+  },
+  "suspiciousEvents": [
+    {
+      "type": "phone_detected",
+      "timestamp": "2024-01-15T10:15:30.000Z",
+      "description": "Mobile phone detected in frame",
+      "confidence": 0.87
+    },
+    {
+      "type": "book_detected",
+      "timestamp": "2024-01-15T10:32:15.000Z",
+      "description": "Book or notes detected",
+      "confidence": 0.72
+    },
+    {
+      "type": "multiple_faces",
+      "timestamp": "2024-01-15T10:45:20.000Z",
+      "description": "2 faces detected in frame",
+      "confidence": 0.95
+    }
+  ],
+  "recommendation": "Fair - Some concerns, review recommended",
+  "detailedAnalysis": {
+    "focusAnalysis": {
+      "totalFocusTime": 3420,
+      "focusLostDuration": 180,
+      "focusPercentage": 95.0,
+      "averageFocusLostDuration": 60
+    },
+    "presenceAnalysis": {
+      "totalPresenceTime": 3540,
+      "absentDuration": 60,
+      "presencePercentage": 98.3
+    },
+    "behaviorAnalysis": {
+      "suspiciousActivityCount": 3,
+      "highRiskEvents": 2,
+      "mediumRiskEvents": 4,
+      "lowRiskEvents": 2
+    }
+  },
+  "timeline": [
+    {
+      "timestamp": "2024-01-15T10:00:00.000Z",
+      "event": "Session started",
+      "type": "info"
+    },
+    {
+      "timestamp": "2024-01-15T10:05:30.000Z",
+      "event": "Focus lost for 8 seconds",
+      "type": "warning"
+    },
+    {
+      "timestamp": "2024-01-15T10:15:30.000Z",
+      "event": "Phone detected",
+      "type": "violation"
+    },
+    {
+      "timestamp": "2024-01-15T10:32:15.000Z",
+      "event": "Book detected",
+      "type": "violation"
+    },
+    {
+      "timestamp": "2024-01-15T10:45:20.000Z",
+      "event": "Multiple faces detected",
+      "type": "violation"
+    },
+    {
+      "timestamp": "2024-01-15T11:00:00.000Z",
+      "event": "Session ended",
+      "type": "info"
+    }
+  ]
+}

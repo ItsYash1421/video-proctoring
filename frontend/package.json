@@ -1,0 +1,36 @@
+{
+  "name": "proctoring-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 8001",
+    "build": "next build",
+    "start": "next start -p 8001",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "14.0.0",
+    "react": "^18",
+    "react-dom": "^18",
+    "@tensorflow/tfjs": "^4.10.0",
+    "@mediapipe/face_mesh": "^0.4.1633559619",
+    "@mediapipe/camera_utils": "^0.3.1620248257",
+    "socket.io-client": "^4.7.2",
+    "axios": "^1.5.0",
+    "react-webcam": "^7.1.1",
+    "lucide-react": "^0.263.1",
+    "recharts": "^2.8.0",
+    "js-cookie": "^3.0.5",
+    "react-hot-toast": "^2.4.1",
+    "date-fns": "^2.30.0",
+    "react-datepicker": "^4.16.0"
+  },
+  "devDependencies": {
+    "eslint": "^8",
+    "eslint-config-next": "14.0.0",
+    "tailwindcss": "^3.3.0",
+    "autoprefixer": "^10.0.1",
+    "postcss": "^8",
+    "@types/js-cookie": "^3.0.3"
+  }
+}
