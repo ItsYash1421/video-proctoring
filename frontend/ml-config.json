@@ -1,0 +1,40 @@
+{
+  "models": {
+    "faceDetection": {
+      "enabled": true,
+      "model": "mediapipe_face_mesh",
+      "options": {
+        "maxFaces": 3,
+        "refineLandmarks": true,
+        "minDetectionConfidence": 0.7,
+        "minTrackingConfidence": 0.7
+      }
+    },
+    "objectDetection": {
+      "enabled": true,
+      "model": "coco_ssd",
+      "options": {
+        "base": "lite_mobilenet_v2",
+        "maxDetections": 10,
+        "minScore": 0.6
+      }
+    }
+  },
+  "detection": {
+    "intervals": {
+      "face": 200,
+      "object": 1000
+    },
+    "thresholds": {
+      "faceAbsent": 10000,
+      "focusLost": 5000,
+      "eyeClosure": 3000,
+      "objectConfidence": 0.6
+    }
+  },
+  "performance": {
+    "enableWebGL": true,
+    "enableCPUFallback": true,
+    "maxMemoryUsage": 512
+  }
+}

@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { Video, VideoOff, Mic, MicOff, User, Monitor } from 'lucide-react';
-import DetectionEngine from '../DetectionEngine';
+import useDetectionEngine from '../DetectionEngine';
+import DetectionStatus from './DetectionStatus';
 
 export default function VideoGrid({ 
   localStream, 
@@ -15,6 +16,14 @@ export default function VideoGrid({
 }) {
   const screenVideoRef = useRef(null);
   const [layout, setLayout] = useState('grid');
+  
+  // Initialize AI detection for candidates
+  const detectionEngine = useDetectionEngine({
+    videoRef: userRole === 'candidate' ? localVideoRef : null,
+    sessionId: session.sessionId,
+    userId: user.userId,
+    userRole: userRole
+  });
 
   useEffect(() => {
     if (localVideoRef.current && localStream) {
@@ -192,14 +201,9 @@ export default function VideoGrid({
         )}
       </div>
 
-      {/* Proctoring overlay for candidates */}
-      {isLocal && userRole === 'candidate' && (
-        <DetectionEngine
-          videoRef={isLocal ? localVideoRef : videoRef}
-          sessionId={session.sessionId}
-          userId={user.userId}
-          userRole={userRole}
-        />
+      {/* AI Detection Status for candidates */}
+      {isLocal && userRole === 'candidate' && detectionEngine && (
+        <DetectionStatus detectionEngine={detectionEngine} />
       )}
     </div>
     );
