@@ -21,7 +21,7 @@ class BulletproofWebRTC {
     this.pendingIceCandidates = new Map();
     
     // State tracking
-    this.isStreamReady = false;
+    this.streamReady = false;
     this.connectionAttempts = new Map();
     this.maxRetries = 3;
     
@@ -53,15 +53,26 @@ class BulletproofWebRTC {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          sampleRate: 44100
+          sampleRate: 48000,
+          channelCount: 2,
+          volume: 1.0
         }
       };
 
       this.localStream = await navigator.mediaDevices.getUserMedia(constraints);
-      this.isStreamReady = true;
+      this.streamReady = true;
       
       console.log('✅ Local stream initialized with tracks:', 
         this.localStream.getTracks().map(t => `${t.kind}: ${t.enabled}`));
+      
+      // Ensure audio tracks are properly configured
+      this.localStream.getAudioTracks().forEach(track => {
+        track.enabled = true;
+        console.log('🔊 Local audio track configured:', track.label, track.enabled);
+      });
+      
+      // Initialize audio context for better browser compatibility
+      this.initializeAudioContext();
       
       // Process any pending operations
       this.processPendingOperations();
@@ -71,6 +82,207 @@ class BulletproofWebRTC {
       console.error('❌ Failed to initialize local stream:', error);
       throw error;
     }
+  }
+  
+  // Initialize audio context for better audio handling
+  initializeAudioContext() {
+    if (typeof window !== 'undefined' && window.AudioContext) {
+      try {
+        // Use global audio context to avoid conflicts
+        if (!window.globalAudioContext) {
+          window.globalAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        this.audioContext = window.globalAudioContext;
+        
+        if (this.audioContext.state === 'suspended') {
+          // Resume audio context on user interaction
+          const resumeAudio = () => {
+            this.audioContext.resume().then(() => {
+              console.log('🔊 Global audio context resumed');
+              document.removeEventListener('click', resumeAudio);
+              document.removeEventListener('keydown', resumeAudio);
+            }).catch(err => {
+              console.log('⚠️ Audio context resume failed:', err);
+            });
+          };
+          
+          document.addEventListener('click', resumeAudio, { once: true });
+          document.addEventListener('keydown', resumeAudio, { once: true });
+        }
+      } catch (error) {
+        console.log('⚠️ Audio context initialization failed:', error);
+      }
+    }
+  }
+  
+  // Ensure remote audio playback with multiple methods
+  ensureRemoteAudioPlayback(socketId, stream) {
+    try {
+      console.log('🔊 Setting up audio playback for:', socketId);
+      
+      // Method 1: Create dedicated audio element
+      this.createDedicatedAudioElement(socketId, stream);
+      
+      // Method 2: Use Web Audio API for better control
+      this.setupWebAudioAPI(socketId, stream);
+      
+      // Method 3: Force audio context resume
+      this.forceAudioContextResume();
+      
+    } catch (error) {
+      console.log('⚠️ Error ensuring remote audio playback:', error);
+    }
+  }
+  
+  // Method 1: Create dedicated audio element
+  createDedicatedAudioElement(socketId, stream) {
+    const audioElementId = `remote-audio-${socketId}`;
+    let audioElement = document.getElementById(audioElementId);
+    
+    if (!audioElement) {
+      audioElement = document.createElement('audio');
+      audioElement.id = audioElementId;
+      audioElement.autoplay = true;
+      audioElement.muted = false;
+      audioElement.volume = 1.0;
+      audioElement.controls = false;
+      audioElement.style.position = 'fixed';
+      audioElement.style.top = '-1000px';
+      audioElement.style.left = '-1000px';
+      audioElement.style.width = '1px';
+      audioElement.style.height = '1px';
+      
+      // Add event listeners for debugging
+      audioElement.addEventListener('loadstart', () => console.log('🔊 Audio loadstart:', socketId));
+      audioElement.addEventListener('canplay', () => console.log('🔊 Audio canplay:', socketId));
+      audioElement.addEventListener('playing', () => console.log('🔊 Audio playing:', socketId));
+      audioElement.addEventListener('error', (e) => console.log('❌ Audio error:', socketId, e));
+      
+      document.body.appendChild(audioElement);
+      console.log('🔊 Created dedicated audio element for:', socketId);
+    }
+    
+    // Set the stream
+    audioElement.srcObject = stream;
+    
+    // Ensure audio tracks are enabled
+    stream.getAudioTracks().forEach(track => {
+      track.enabled = true;
+      console.log('🔊 Audio track enabled:', socketId, track.label, 'readyState:', track.readyState);
+    });
+    
+    // Force play with multiple attempts
+    this.forceAudioPlay(audioElement, socketId);
+  }
+  
+  // Method 2: Setup Web Audio API
+  setupWebAudioAPI(socketId, stream) {
+    try {
+      if (!window.globalAudioContext) {
+        window.globalAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      
+      const audioContext = window.globalAudioContext;
+      const source = audioContext.createMediaStreamSource(stream);
+      const gainNode = audioContext.createGain();
+      
+      // Set volume to maximum
+      gainNode.gain.value = 1.0;
+      
+      // Connect to destination (speakers)
+      source.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+      
+      console.log('🔊 Web Audio API setup complete for:', socketId);
+      
+      // Store reference for cleanup
+      if (!this.webAudioNodes) {
+        this.webAudioNodes = new Map();
+      }
+      this.webAudioNodes.set(socketId, { source, gainNode });
+      
+    } catch (error) {
+      console.log('⚠️ Web Audio API setup failed:', error);
+    }
+  }
+  
+  // Method 3: Force audio context resume
+  forceAudioContextResume() {
+    if (window.globalAudioContext && window.globalAudioContext.state === 'suspended') {
+      window.globalAudioContext.resume().then(() => {
+        console.log('🔊 Audio context resumed successfully');
+      }).catch(err => {
+        console.log('⚠️ Audio context resume failed:', err);
+      });
+    }
+  }
+  
+  // Force audio play with multiple attempts
+  forceAudioPlay(audioElement, socketId) {
+    let attempts = 0;
+    const maxAttempts = 5;
+    
+    const tryPlay = () => {
+      attempts++;
+      console.log(`🔊 Attempting to play audio for ${socketId} (attempt ${attempts})`);
+      
+      // Ensure audio element properties are set correctly
+      audioElement.muted = false;
+      audioElement.volume = 1.0;
+      audioElement.defaultMuted = false;
+      
+      const playPromise = audioElement.play();
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => {
+            console.log('✅ Audio playing successfully for:', socketId);
+            // Verify audio is actually playing
+            setTimeout(() => {
+              if (!audioElement.paused) {
+                console.log('✅ Audio confirmed playing for:', socketId);
+              } else {
+                console.log('⚠️ Audio element paused unexpectedly for:', socketId);
+                // Try to resume
+                audioElement.play().catch(() => {});
+              }
+            }, 1000);
+          })
+          .catch(error => {
+            console.log(`⚠️ Audio play attempt ${attempts} failed:`, error.message);
+            
+            if (attempts < maxAttempts) {
+              // Retry after a short delay with different approach
+              setTimeout(() => {
+                // Try different audio element settings
+                audioElement.load(); // Reload the audio element
+                setTimeout(tryPlay, 500);
+              }, 1000);
+            } else {
+              // Final attempt on user interaction
+              console.log('🔊 Setting up user interaction handler for:', socketId);
+              const enableAudio = () => {
+                audioElement.muted = false;
+                audioElement.volume = 1.0;
+                audioElement.play().then(() => {
+                  console.log('✅ Audio enabled after user interaction for:', socketId);
+                }).catch(() => {
+                  console.log('❌ Final audio attempt failed for:', socketId);
+                });
+                document.removeEventListener('click', enableAudio);
+                document.removeEventListener('keydown', enableAudio);
+                document.removeEventListener('touchstart', enableAudio);
+              };
+              
+              document.addEventListener('click', enableAudio, { once: true });
+              document.addEventListener('keydown', enableAudio, { once: true });
+              document.addEventListener('touchstart', enableAudio, { once: true });
+            }
+          });
+      }
+    };
+    
+    // Start first attempt
+    tryPlay();
   }
 
   // Setup socket event listeners
@@ -151,6 +363,30 @@ class BulletproofWebRTC {
         console.log('✅ Remote stream received with tracks:', 
           remoteStream.getTracks().map(t => `${t.kind}: ${t.enabled}`));
         
+        // Ensure audio tracks are not muted and properly configured
+        remoteStream.getAudioTracks().forEach(track => {
+          track.enabled = true;
+          console.log('🔊 Remote audio track enabled for:', socketId, track.label, 'readyState:', track.readyState);
+          
+          // Add event listeners to track state changes
+          track.addEventListener('ended', () => {
+            console.log('⚠️ Audio track ended for:', socketId);
+          });
+          
+          track.addEventListener('mute', () => {
+            console.log('⚠️ Audio track muted for:', socketId);
+          });
+          
+          track.addEventListener('unmute', () => {
+            console.log('✅ Audio track unmuted for:', socketId);
+          });
+        });
+        
+        // Create audio element to ensure audio plays - with delay to ensure stream is ready
+        setTimeout(() => {
+          this.ensureRemoteAudioPlayback(socketId, remoteStream);
+        }, 500);
+        
         this.remoteStreams.set(socketId, remoteStream);
         
         if (this.onRemoteStreamAdded) {
@@ -187,7 +423,7 @@ class BulletproofWebRTC {
 
   // Initiate connection to a peer
   async initiateConnection(socketId) {
-    console.log('🎯 initiateConnection called for:', socketId, 'Stream ready:', this.isStreamReady);
+    console.log('🎯 initiateConnection called for:', socketId, 'Stream ready:', this.streamReady);
     
     // Validate socketId
     if (!socketId || typeof socketId !== 'string' || socketId.length < 10) {
@@ -195,7 +431,7 @@ class BulletproofWebRTC {
       return;
     }
     
-    if (!this.isStreamReady) {
+    if (!this.streamReady) {
       console.log('⏳ Stream not ready, queueing connection to:', socketId);
       return;
     }
@@ -211,15 +447,23 @@ class BulletproofWebRTC {
 
       const peerConnection = this.createPeerConnection(socketId);
       
-      // Create and send offer
+      // Ensure we have audio and video tracks before creating offer
+      const audioTracks = this.localStream.getAudioTracks();
+      const videoTracks = this.localStream.getVideoTracks();
+      
+      console.log('🎵 Audio tracks available:', audioTracks.length, audioTracks.map(t => `${t.label}: ${t.enabled}`));
+      console.log('🎥 Video tracks available:', videoTracks.length, videoTracks.map(t => `${t.label}: ${t.enabled}`));
+      
+      // Create and send offer with explicit audio/video requirements
       const offer = await peerConnection.createOffer({
         offerToReceiveAudio: true,
-        offerToReceiveVideo: true
+        offerToReceiveVideo: true,
+        voiceActivityDetection: false
       });
       
       await peerConnection.setLocalDescription(offer);
       
-      console.log('📤 Sending offer to:', socketId);
+      console.log('📤 Sending offer to:', socketId, 'SDP contains audio:', offer.sdp.includes('m=audio'));
       this.socket.emit('stream-offer', {
         sessionId: this.sessionId,
         to: socketId,
@@ -236,7 +480,9 @@ class BulletproofWebRTC {
   async handleOffer(data) {
     const { from, offer } = data;
     
-    if (!this.isStreamReady) {
+    console.log('📨 Received offer from:', from, 'SDP contains audio:', offer.sdp.includes('m=audio'));
+    
+    if (!this.streamReady) {
       console.log('⏳ Stream not ready, queueing offer from:', from);
       this.pendingOffers.set(from, data);
       return;
@@ -256,11 +502,20 @@ class BulletproofWebRTC {
       // Process pending ICE candidates
       await this.processPendingIceCandidates(from, peerConnection);
 
+      // Ensure we have audio and video tracks before creating answer
+      const audioTracks = this.localStream.getAudioTracks();
+      const videoTracks = this.localStream.getVideoTracks();
+      
+      console.log('🎵 Audio tracks for answer:', audioTracks.length, audioTracks.map(t => `${t.label}: ${t.enabled}`));
+      console.log('🎥 Video tracks for answer:', videoTracks.length, videoTracks.map(t => `${t.label}: ${t.enabled}`));
+
       // Create and send answer
-      const answer = await peerConnection.createAnswer();
+      const answer = await peerConnection.createAnswer({
+        voiceActivityDetection: false
+      });
       await peerConnection.setLocalDescription(answer);
 
-      console.log('📤 Sending answer to:', from);
+      console.log('📤 Sending answer to:', from, 'SDP contains audio:', answer.sdp.includes('m=audio'));
       this.socket.emit('stream-answer', {
         sessionId: this.sessionId,
         to: from,
@@ -363,7 +618,7 @@ class BulletproofWebRTC {
   connectToExistingParticipants(participants) {
     console.log('🔗 Connecting to existing participants:', participants.length);
     
-    if (!this.isStreamReady) {
+    if (!this.streamReady) {
       console.log('⏳ Stream not ready for existing participants');
       return;
     }
@@ -429,6 +684,28 @@ class BulletproofWebRTC {
     if (peerConnection) {
       peerConnection.close();
       this.peerConnections.delete(socketId);
+    }
+    
+    // Clean up dedicated audio element
+    const audioElementId = `remote-audio-${socketId}`;
+    const audioElement = document.getElementById(audioElementId);
+    if (audioElement) {
+      audioElement.srcObject = null;
+      audioElement.remove();
+      console.log('🔊 Removed dedicated audio element for:', socketId);
+    }
+    
+    // Clean up Web Audio API nodes
+    if (this.webAudioNodes && this.webAudioNodes.has(socketId)) {
+      const { source, gainNode } = this.webAudioNodes.get(socketId);
+      try {
+        source.disconnect();
+        gainNode.disconnect();
+        console.log('🔊 Disconnected Web Audio API nodes for:', socketId);
+      } catch (error) {
+        console.log('⚠️ Error disconnecting Web Audio API nodes:', error);
+      }
+      this.webAudioNodes.delete(socketId);
     }
     
     // Clean up queues
@@ -524,7 +801,121 @@ class BulletproofWebRTC {
 
   // Check if stream is ready
   isStreamReady() {
-    return this.isStreamReady && this.localStream;
+    return this.streamReady && !!this.localStream;
+  }
+  
+  // Get current media states
+  getMediaStates() {
+    if (!this.localStream) {
+      return { video: false, audio: false };
+    }
+    
+    const videoTrack = this.localStream.getVideoTracks()[0];
+    const audioTrack = this.localStream.getAudioTracks()[0];
+    
+    return {
+      video: videoTrack ? videoTrack.enabled : false,
+      audio: audioTrack ? audioTrack.enabled : false
+    };
+  }
+  
+  // Test audio functionality
+  testAudioFunctionality() {
+    console.log('🧪 Testing audio functionality...');
+    
+    // Test local audio
+    if (this.localStream) {
+      const audioTracks = this.localStream.getAudioTracks();
+      console.log('🎤 Local audio tracks:', audioTracks.length);
+      audioTracks.forEach((track, index) => {
+        console.log(`  Track ${index}: ${track.label}, enabled: ${track.enabled}, readyState: ${track.readyState}`);
+      });
+    }
+    
+    // Test remote audio
+    console.log('🔊 Remote streams:', this.remoteStreams.size);
+    this.remoteStreams.forEach((stream, socketId) => {
+      const audioTracks = stream.getAudioTracks();
+      console.log(`🔊 Remote audio tracks for ${socketId}:`, audioTracks.length);
+      audioTracks.forEach((track, index) => {
+        console.log(`  Track ${index}: ${track.label}, enabled: ${track.enabled}, readyState: ${track.readyState}`);
+      });
+      
+      // Check dedicated audio element
+      const audioElement = document.getElementById(`remote-audio-${socketId}`);
+      if (audioElement) {
+        console.log(`🔊 Audio element for ${socketId}: paused=${audioElement.paused}, volume=${audioElement.volume}, muted=${audioElement.muted}`);
+        
+        // Force audio element to play
+        if (audioElement.paused) {
+          console.log('🔊 Forcing audio element to play for:', socketId);
+          audioElement.play().catch(err => console.log('⚠️ Force play failed:', err));
+        }
+      }
+    });
+    
+    // Test audio context
+    if (window.globalAudioContext) {
+      console.log('🔊 Audio context state:', window.globalAudioContext.state);
+      console.log('🔊 Audio context sample rate:', window.globalAudioContext.sampleRate);
+      
+      // Force resume audio context
+      if (window.globalAudioContext.state === 'suspended') {
+        console.log('🔊 Forcing audio context resume...');
+        window.globalAudioContext.resume().then(() => {
+          console.log('✅ Audio context resumed successfully');
+        }).catch(err => {
+          console.log('❌ Audio context resume failed:', err);
+        });
+      }
+    }
+    
+    // Test Web Audio API nodes
+    if (this.webAudioNodes) {
+      console.log('🔊 Web Audio API nodes:', this.webAudioNodes.size);
+      
+      // Recreate Web Audio API connections for all remote streams
+      this.remoteStreams.forEach((stream, socketId) => {
+        console.log('🔊 Recreating Web Audio API for:', socketId);
+        this.setupWebAudioAPI(socketId, stream);
+      });
+    }
+    
+    return {
+      localAudioTracks: this.localStream ? this.localStream.getAudioTracks().length : 0,
+      remoteStreams: this.remoteStreams.size,
+      audioContextState: window.globalAudioContext ? window.globalAudioContext.state : 'none',
+      webAudioNodes: this.webAudioNodes ? this.webAudioNodes.size : 0
+    };
+  }
+  
+  // Force enable all audio
+  forceEnableAllAudio() {
+    console.log('🔊 Force enabling all audio...');
+    
+    // Enable local audio
+    if (this.localStream) {
+      this.localStream.getAudioTracks().forEach(track => {
+        track.enabled = true;
+        console.log('🎤 Local audio track enabled:', track.label);
+      });
+    }
+    
+    // Enable all remote audio
+    this.remoteStreams.forEach((stream, socketId) => {
+      stream.getAudioTracks().forEach(track => {
+        track.enabled = true;
+        console.log('🔊 Remote audio track enabled for:', socketId, track.label);
+      });
+      
+      // Recreate audio elements and Web Audio API
+      this.ensureRemoteAudioPlayback(socketId, stream);
+    });
+    
+    // Force resume audio context
+    this.forceAudioContextResume();
+    
+    console.log('✅ All audio force enabled');
   }
 
   // Toggle video
@@ -534,10 +925,28 @@ class BulletproofWebRTC {
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled;
         console.log('📹 Video toggled:', videoTrack.enabled);
+        
+        // Update all peer connections with the new track state
+        this.updateTrackForAllPeers(videoTrack);
+        
         return videoTrack.enabled;
       }
     }
     return false;
+  }
+  
+  // Update track for all peer connections
+  updateTrackForAllPeers(track) {
+    this.peerConnections.forEach((peerConnection, socketId) => {
+      const sender = peerConnection.getSenders().find(s => 
+        s.track && s.track.kind === track.kind
+      );
+      
+      if (sender) {
+        console.log(`🔄 Updating ${track.kind} track for peer:`, socketId, 'enabled:', track.enabled);
+        // The track state is already updated, peer will receive the change automatically
+      }
+    });
   }
 
   // Toggle audio
@@ -547,6 +956,10 @@ class BulletproofWebRTC {
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled;
         console.log('🎤 Audio toggled:', audioTrack.enabled);
+        
+        // Update all peer connections with the new track state
+        this.updateTrackForAllPeers(audioTrack);
+        
         return audioTrack.enabled;
       }
     }
@@ -563,6 +976,27 @@ class BulletproofWebRTC {
     }
     if (this.streamMonitor) {
       clearInterval(this.streamMonitor);
+    }
+    
+    // Close audio context
+    if (this.audioContext && this.audioContext.state !== 'closed') {
+      this.audioContext.close().catch(err => {
+        console.log('⚠️ Error closing audio context:', err);
+      });
+    }
+    
+    // Clean up Web Audio API nodes
+    if (this.webAudioNodes) {
+      this.webAudioNodes.forEach(({ source, gainNode }, socketId) => {
+        try {
+          source.disconnect();
+          gainNode.disconnect();
+          console.log('🔊 Disconnected Web Audio API nodes for:', socketId);
+        } catch (error) {
+          console.log('⚠️ Error disconnecting Web Audio API nodes:', error);
+        }
+      });
+      this.webAudioNodes.clear();
     }
     
     // Close all connections

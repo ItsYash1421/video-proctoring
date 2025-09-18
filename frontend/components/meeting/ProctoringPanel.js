@@ -60,17 +60,17 @@ export default function ProctoringPanel({ events, session, onClose }) {
   };
 
   const EventItem = ({ event }) => (
-    <div className={`p-3 rounded-lg border ${getEventColor(event.severity)} mb-2`}>
-      <div className="flex items-start space-x-3">
-        <div className="mt-1">
+    <div className={`p-2.5 rounded-lg border ${getEventColor(event.severity)}`}>
+      <div className="flex items-start space-x-2.5">
+        <div className="mt-0.5">
           {getEventIcon(event.eventType)}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between mb-1">
-            <h4 className="text-sm font-medium text-white">
+            <h4 className="text-sm font-medium text-white truncate">
               {formatEventType(event.eventType)}
             </h4>
-            <span className={`text-xs px-2 py-1 rounded-full ${
+            <span className={`text-xs px-1.5 py-0.5 rounded-full flex-shrink-0 ml-2 ${
               event.severity === 'high' 
                 ? 'bg-red-600 text-white' 
                 : event.severity === 'medium'
@@ -81,18 +81,20 @@ export default function ProctoringPanel({ events, session, onClose }) {
             </span>
           </div>
           
-          <p className="text-xs text-gray-300 mb-2">
+          <p className="text-xs text-gray-300 mb-1.5 line-clamp-2">
             {event.description}
           </p>
           
           <div className="flex items-center justify-between text-xs text-gray-400">
             <span>{format(new Date(event.timestamp), 'HH:mm:ss')}</span>
-            {event.confidence && (
-              <span>{Math.round(event.confidence * 100)}% confidence</span>
-            )}
-            {event.duration && (
-              <span>{event.duration}s duration</span>
-            )}
+            <div className="flex items-center space-x-2">
+              {event.confidence && (
+                <span>{Math.round(event.confidence * 100)}%</span>
+              )}
+              {event.duration && (
+                <span>{event.duration}s</span>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -100,7 +102,7 @@ export default function ProctoringPanel({ events, session, onClose }) {
   );
 
   return (
-    <div className="h-full flex flex-col bg-gray-800">
+    <div className="h-full flex flex-col bg-gray-800 overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-gray-700">
         <div className="flex items-center space-x-2">
@@ -191,10 +193,10 @@ export default function ProctoringPanel({ events, session, onClose }) {
       </div>
 
       {/* Events List */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="p-4">
         {filteredEvents.length === 0 ? (
-          <div className="text-center text-gray-400 mt-8">
-            <Shield className="w-12 h-12 mx-auto mb-4 opacity-50" />
+          <div className="text-center text-gray-400 py-6">
+            <Shield className="w-8 h-8 mx-auto mb-3 opacity-50" />
             <p className="text-sm">
               {events.length === 0 
                 ? "No events detected yet" 
@@ -210,26 +212,35 @@ export default function ProctoringPanel({ events, session, onClose }) {
           </div>
         ) : (
           <div>
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-3">
               <h4 className="text-sm font-medium text-gray-300">
                 Recent Events ({filteredEvents.length})
               </h4>
               <Clock className="w-4 h-4 text-gray-400" />
             </div>
             
-            <div className="space-y-2">
-              {filteredEvents
-                .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-                .map((event, index) => (
-                  <EventItem key={index} event={event} />
-                ))}
+            {/* Compact container for exactly 2 events with scroll */}
+            <div className="overflow-y-auto" style={{ maxHeight: '180px' }}>
+              <div className="space-y-2 pr-1">
+                {filteredEvents
+                  .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+                  .map((event, index) => (
+                    <EventItem key={index} event={event} />
+                  ))}
+              </div>
             </div>
+            
+            {filteredEvents.length > 2 && (
+              <div className="mt-2 text-xs text-gray-400 text-center">
+                Scroll to see all {filteredEvents.length} events
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* Status */}
-      <div className="p-4 border-t border-gray-700 bg-gray-750">
+      <div className="flex-shrink-0 p-3 border-t border-gray-700 bg-gray-750">
         <div className="flex items-center space-x-2">
           <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
           <span className="text-xs text-gray-400">AI Monitoring Active</span>

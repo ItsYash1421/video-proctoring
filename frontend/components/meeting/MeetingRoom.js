@@ -7,7 +7,7 @@ import ParticipantsPanel from './ParticipantsPanel';
 import ProctoringPanel from './ProctoringPanel';
 import MeetingControls from './MeetingControls';
 import ConnectionStatus from './ConnectionStatus';
-import DebugPanel from './DebugPanel';
+
 import BulletproofWebRTC from './BulletproofWebRTC';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -80,6 +80,26 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
   const initializeConnection = async () => {
     try {
       console.log('🚀 Initializing connection...');
+      
+      // Enable audio on first user interaction
+      const enableAudioOnInteraction = () => {
+        if (typeof window !== 'undefined' && window.globalAudioContext) {
+          if (window.globalAudioContext.state === 'suspended') {
+            window.globalAudioContext.resume().then(() => {
+              console.log('🔊 Audio enabled on user interaction');
+            }).catch(err => {
+              console.log('⚠️ Failed to enable audio:', err);
+            });
+          }
+        }
+        
+        // Remove listeners after first interaction
+        document.removeEventListener('click', enableAudioOnInteraction);
+        document.removeEventListener('keydown', enableAudioOnInteraction);
+      };
+      
+      document.addEventListener('click', enableAudioOnInteraction, { once: true });
+      document.addEventListener('keydown', enableAudioOnInteraction, { once: true });
       
       // Initialize socket
       socketRef.current = io(config.getSocketUrl());
@@ -186,9 +206,55 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
       // Notify WebRTC about new participant
       if (webrtcRef.current && participant.userId !== user.userId) {
         console.log('🔗 Initiating connection to new participant:', participant.socketId);
+        
+        // Check if WebRTC is ready before initiating connection
+        if (webrtcRef.current && typeof webrtcRef.current.isStreamReady === 'function' && webrtcRef.current.isStreamReady()) {
+          console.log('✅ WebRTC ready, initiating connection immediately');
+          setTimeout(() => {
+            if (webrtcRef.current && typeof webrtcRef.current.initiateConnection === 'function') {
+              webrtcRef.current.initiateConnection(participant.socketId);
+            }
+          }, 1000);
+        } else {
+          console.log('⏳ WebRTC not ready, will retry when ready');
+          // Retry when stream becomes ready
+          const checkReady = setInterval(() => {
+            if (webrtcRef.current && 
+                typeof webrtcRef.current.isStreamReady === 'function' && 
+                webrtcRef.current.isStreamReady()) {
+              console.log('✅ WebRTC now ready, initiating connection');
+              clearInterval(checkReady);
+              if (typeof webrtcRef.current.initiateConnection === 'function') {
+                webrtcRef.current.initiateConnection(participant.socketId);
+              }
+            }
+          }, 500);
+          
+          // Clear interval after 10 seconds to prevent memory leaks
+          setTimeout(() => clearInterval(checkReady), 10000);
+        }
+      }
+      
+      // Send current media states to new participant
+      if (webrtcRef.current) {
+        const mediaStates = webrtcRef.current.getMediaStates();
         setTimeout(() => {
-          webrtcRef.current.initiateConnection(participant.socketId);
-        }, 1500);
+          socketRef.current.emit('media-toggle', {
+            sessionId: session.sessionId,
+            userId: user.userId,
+            name: user.name,
+            type: 'audio',
+            enabled: mediaStates.audio
+          });
+          
+          socketRef.current.emit('media-toggle', {
+            sessionId: session.sessionId,
+            userId: user.userId,
+            name: user.name,
+            type: 'video',
+            enabled: mediaStates.video
+          });
+        }, 2000);
       }
       
       toast.success(`${participant.name} joined the meeting`);
@@ -230,7 +296,23 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
       toast('Recording stopped');
     });
 
+    // Handle updated participant list
+    socketRef.current.on('participants-updated', (participants) => {
+      console.log('📋 Received updated participants list:', participants.length);
+      const formattedParticipants = participants
+        .filter(p => p.userId !== user.userId) // Exclude current user
+        .map(p => ({
+          ...p,
+          audioEnabled: p.audioEnabled !== undefined ? p.audioEnabled : true,
+          videoEnabled: p.videoEnabled !== undefined ? p.videoEnabled : true
+        }));
+      
+      setParticipants(formattedParticipants);
+      console.log('📋 Updated participants state:', formattedParticipants.map(p => ({ name: p.name, socketId: p.socketId })));
+    });
+
     socketRef.current.on('media-toggle', (data) => {
+      console.log('📡 Received media toggle:', data);
       setParticipants(prev => prev.map(p =>
         p.userId === data.userId
           ? { ...p, [data.type + 'Enabled']: data.enabled }
@@ -257,6 +339,7 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
       socketRef.current.emit('media-toggle', {
         sessionId: session.sessionId,
         userId: user.userId,
+        name: user.name,
         type: 'video',
         enabled: newVideoState
       });
@@ -274,6 +357,7 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
       socketRef.current.emit('media-toggle', {
         sessionId: session.sessionId,
         userId: user.userId,
+        name: user.name,
         type: 'audio',
         enabled: newAudioState
       });
@@ -398,7 +482,7 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
   };
 
   return (
-    <div className="h-screen bg-gray-900 flex flex-col">
+    <div className="h-screen bg-gray-900 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="bg-gray-800 px-6 py-3 flex items-center justify-between">
         <div className="flex items-center space-x-4">
@@ -425,20 +509,22 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex">
+      <div className="flex-1 flex overflow-hidden">
         {/* Video Area */}
-        <div className="flex-1 relative">
-          <VideoGrid
-            localStream={stream}
-            screenStream={screenStream}
-            participants={participants}
-            remoteStreams={remoteStreams}
-            mediaSettings={mediaSettings}
-            user={user}
-            userRole={userRole}
-            session={session}
-            localVideoRef={localVideoRef}
-          />
+        <div className="flex-1 relative flex flex-col">
+          <div className="flex-1 min-h-0">
+            <VideoGrid
+              localStream={stream}
+              screenStream={screenStream}
+              participants={participants}
+              remoteStreams={remoteStreams}
+              mediaSettings={mediaSettings}
+              user={user}
+              userRole={userRole}
+              session={session}
+              localVideoRef={localVideoRef}
+            />
+          </div>
         </div>
 
         {/* Side Panels */}
@@ -499,14 +585,7 @@ export default function MeetingRoom({ session, user, userRole, onLeave }) {
         onLeave={onLeave}
       />
       
-      {/* Debug Panel */}
-      <DebugPanel
-        participants={participants}
-        connectionStatus={connectionStatus}
-        remoteStreams={remoteStreams}
-        user={user}
-        webrtcRef={webrtcRef}
-      />
+
     </div>
   );
 }

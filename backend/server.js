@@ -56,37 +56,59 @@ io.on('connection', (socket) => {
   // Join session room
   socket.on('join-session', (data) => {
     const { sessionId, userId, role, name } = data;
+    console.log(`🚀 ${role} ${name} (${userId}) joining session: ${sessionId} with socket: ${socket.id}`);
+    
     socket.join(sessionId);
 
-    // Store connection info
+    // Store connection info with media states
     activeConnections.set(socket.id, {
       sessionId,
       userId,
       role,
       name,
+      audioEnabled: true,
+      videoEnabled: true,
       joinedAt: new Date()
     });
 
-    // Notify others in the session
-    socket.to(sessionId).emit('participant-joined', {
-      userId,
-      role,
-      name,
-      socketId: socket.id,
-      joinedAt: new Date()
-    });
-
-    // Send current participants to the new joiner
-    const sessionParticipants = Array.from(activeConnections.entries())
-      .filter(([socketId, conn]) => conn.sessionId === sessionId && socketId !== socket.id)
+    // Get current participants in the session (including the new joiner)
+    const allSessionParticipants = Array.from(activeConnections.entries())
+      .filter(([socketId, conn]) => conn.sessionId === sessionId)
       .map(([socketId, conn]) => ({
         ...conn,
         socketId
       }));
 
-    socket.emit('session-participants', sessionParticipants);
+    // Send current participants to the new joiner (excluding themselves)
+    const existingParticipants = allSessionParticipants.filter(p => p.socketId !== socket.id);
+    socket.emit('session-participants', existingParticipants);
+    console.log(`📋 Sent ${existingParticipants.length} existing participants to new joiner`);
 
-    console.log(`${role} ${name} joined session: ${sessionId}`);
+    // Notify others in the session about the new participant
+    socket.to(sessionId).emit('participant-joined', {
+      userId,
+      role,
+      name,
+      socketId: socket.id,
+      audioEnabled: true,
+      videoEnabled: true,
+      joinedAt: new Date()
+    });
+
+    // Send updated participant list to all participants in the session
+    setTimeout(() => {
+      const updatedParticipants = Array.from(activeConnections.entries())
+        .filter(([socketId, conn]) => conn.sessionId === sessionId)
+        .map(([socketId, conn]) => ({
+          ...conn,
+          socketId
+        }));
+      
+      io.to(sessionId).emit('participants-updated', updatedParticipants);
+      console.log(`📋 Updated participant list sent to session ${sessionId}: ${updatedParticipants.length} participants`);
+    }, 1000);
+
+    console.log(`✅ ${role} ${name} successfully joined session: ${sessionId}`);
   });
 
   // Handle video/audio stream offers
@@ -130,6 +152,29 @@ io.on('connection', (socket) => {
       if (connectionSocket) {
         io.to(connectionSocket).emit('proctoring-alert', data);
       }
+    });
+  });
+
+  // Media toggle events
+  socket.on('media-toggle', (data) => {
+    console.log(`📡 Media toggle from ${socket.id}:`, data);
+    
+    // Update the connection's media state
+    const connection = activeConnections.get(socket.id);
+    if (connection) {
+      if (data.type === 'audio') {
+        connection.audioEnabled = data.enabled;
+      } else if (data.type === 'video') {
+        connection.videoEnabled = data.enabled;
+      }
+      console.log(`📡 Updated ${data.type} state for ${connection.name}: ${data.enabled}`);
+    }
+    
+    // Broadcast to all other participants in the session
+    socket.to(data.sessionId).emit('media-toggle', {
+      ...data,
+      socketId: socket.id,
+      timestamp: new Date()
     });
   });
 

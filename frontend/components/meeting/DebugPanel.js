@@ -137,9 +137,61 @@ export default function DebugPanel({
               console.log('WebRTC not ready or method not available');
             }
           }}
-          className="bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded text-xs w-full"
+          className="bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded text-xs w-full mb-2"
         >
           Force Connect All
+        </button>
+        
+        <button
+          onClick={() => {
+            if (webrtcRef?.current && typeof webrtcRef.current.testAudioFunctionality === 'function') {
+              webrtcRef.current.testAudioFunctionality();
+            } else {
+              console.log('Audio test not available');
+            }
+          }}
+          className="bg-green-600 hover:bg-green-700 px-2 py-1 rounded text-xs w-full mb-2"
+        >
+          Test Audio
+        </button>
+        
+        <button
+          onClick={() => {
+            if (webrtcRef?.current && typeof webrtcRef.current.forceEnableAllAudio === 'function') {
+              webrtcRef.current.forceEnableAllAudio();
+            } else {
+              console.log('Force enable audio not available');
+            }
+          }}
+          className="bg-yellow-600 hover:bg-yellow-700 px-2 py-1 rounded text-xs w-full mb-2"
+        >
+          Force Enable All Audio
+        </button>
+        
+        <button
+          onClick={() => {
+            // Force audio context resume
+            if (window.globalAudioContext && window.globalAudioContext.state === 'suspended') {
+              window.globalAudioContext.resume().then(() => {
+                console.log('✅ Audio context resumed manually');
+              }).catch(err => {
+                console.log('❌ Manual audio context resume failed:', err);
+              });
+            }
+            
+            // Try to play all audio elements
+            const audioElements = document.querySelectorAll('audio[id^="remote-audio-"]');
+            audioElements.forEach(audio => {
+              audio.play().then(() => {
+                console.log('✅ Manual audio play successful:', audio.id);
+              }).catch(err => {
+                console.log('❌ Manual audio play failed:', audio.id, err.message);
+              });
+            });
+          }}
+          className="bg-red-600 hover:bg-red-700 px-2 py-1 rounded text-xs w-full"
+        >
+          Force Audio Play
         </button>
       </div>
     </div>

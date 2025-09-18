@@ -57,27 +57,76 @@ export default function VideoGrid({
     useEffect(() => {
       const videoElement = isLocal ? localVideoRef?.current : (isScreenShare ? screenVideoRef?.current : videoRef.current);
       
-      if (videoElement && stream && !isVideoOff) {
+      if (videoElement && stream) {
         // Only set stream if it's actually different to prevent interruptions
         if (!videoElement.srcObject || videoElement.srcObject.id !== stream.id) {
           console.log(`Setting stream for ${isLocal ? 'local' : 'remote'} video:`, name);
           videoElement.srcObject = stream;
+          
+          // Ensure audio is enabled for remote streams
+          if (!isLocal) {
+            videoElement.muted = false;
+            videoElement.volume = 1.0;
+            
+            // Enable all audio tracks
+            stream.getAudioTracks().forEach(track => {
+              track.enabled = true;
+              console.log(`🔊 Audio track enabled for ${name}:`, track.enabled);
+            });
+            
+            // Force audio context resume for better browser compatibility
+            if (typeof window !== 'undefined' && window.AudioContext) {
+              // Use existing audio context if available
+              if (!window.globalAudioContext) {
+                window.globalAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+              }
+              
+              if (window.globalAudioContext.state === 'suspended') {
+                window.globalAudioContext.resume().then(() => {
+                  console.log('🔊 Global audio context resumed for:', name);
+                }).catch(err => {
+                  console.log('⚠️ Audio context resume failed:', err);
+                });
+              }
+            }
+          }
           
           // Add better error handling for play()
           const playPromise = videoElement.play();
           if (playPromise !== undefined) {
             playPromise
               .then(() => {
-                console.log(`✅ Video playing for: ${name}`);
+                console.log(`✅ Video/Audio playing for: ${name}`);
+                if (!isLocal) {
+                  console.log(`🔊 Remote audio volume for ${name}:`, videoElement.volume);
+                }
               })
               .catch(error => {
                 console.log(`⚠️ Video play failed for ${name}:`, error.message);
-                // Retry after a short delay
-                setTimeout(() => {
-                  if (videoElement.srcObject) {
-                    videoElement.play().catch(() => {});
-                  }
-                }, 100);
+                
+                // Handle autoplay policy restrictions
+                if (error.name === 'NotAllowedError') {
+                  console.log('🔊 Autoplay blocked, will retry on user interaction');
+                  
+                  // Add click handler to enable audio on user interaction
+                  const enableAudio = () => {
+                    videoElement.play().then(() => {
+                      console.log('✅ Audio enabled after user interaction');
+                      document.removeEventListener('click', enableAudio);
+                      document.removeEventListener('keydown', enableAudio);
+                    }).catch(() => {});
+                  };
+                  
+                  document.addEventListener('click', enableAudio, { once: true });
+                  document.addEventListener('keydown', enableAudio, { once: true });
+                } else {
+                  // Retry after a short delay for other errors
+                  setTimeout(() => {
+                    if (videoElement.srcObject) {
+                      videoElement.play().catch(() => {});
+                    }
+                  }, 100);
+                }
               });
           }
         }
@@ -92,8 +141,9 @@ export default function VideoGrid({
           <video
             ref={isLocal ? localVideoRef : (isScreenShare ? screenVideoRef : videoRef)}
             autoPlay
-            muted={isLocal || isMuted}
+            muted={isLocal} // Only mute local video to prevent feedback, never mute remote audio
             playsInline
+            volume={isLocal ? 0 : 1} // Ensure remote audio volume is at maximum
             className="w-full h-full object-cover"
           />
         ) : (
@@ -148,6 +198,7 @@ export default function VideoGrid({
           videoRef={isLocal ? localVideoRef : videoRef}
           sessionId={session.sessionId}
           userId={user.userId}
+          userRole={userRole}
         />
       )}
     </div>
@@ -155,7 +206,7 @@ export default function VideoGrid({
   };
 
   return (
-    <div className="h-full p-4">
+    <div className="h-full p-2">
       {screenStream ? (
         // Screen share layout
         <div className="h-full flex flex-col space-y-4">
